@@ -1,7 +1,7 @@
 import streamlit as st
-from crawler import crawl_jobs
+from crawler import crawl_jobs, crawl_global_data
 from data_processor import process_data
-from visualizer import create_visualizations
+from visualizer import create_visualizations, create_global_visualizations
 from utils import setup_directories
 import pandas as pd
 import time
@@ -56,6 +56,15 @@ st.markdown("""
         box-shadow: 0 4px 8px rgba(0,0,0,0.2);
     }
 
+    /* 全局分析按钮样式 */
+    .global-btn {
+        background-color: #FF6B35 !important;
+    }
+
+    .global-btn:hover {
+        background-color: #E85D31 !important;
+    }
+
     /* 输入框样式 */
     .stTextInput>div>div>input {
         border-radius: 8px;
@@ -93,27 +102,61 @@ with st.sidebar:
     st.title("🔍 控制面板")
     st.markdown("---")
 
-    # 职位搜索
-    job_keyword = st.text_input("输入职位名称", placeholder="如: 软件工程师")
+    # 分析模式选择
+    analysis_mode = st.radio(
+        "选择分析模式:",
+        ["关键词分析", "全局数据分析"],
+        help="关键词分析：针对特定职位进行分析；全局数据分析：获取平台所有职位进行横向对比"
+    )
 
-    # 爬取按钮
-    if st.button("开始数据分析", key="analyze_btn"):
-        with st.spinner("正在从实习僧校招平台获取数据..."):
-            raw_df = crawl_jobs(job_keyword)
+    st.markdown("---")
 
-            if not raw_df.empty:
-                # 数据处理
-                processed_df = process_data(raw_df)
+    if analysis_mode == "关键词分析":
+        # 职位搜索
+        job_keyword = st.text_input("输入职位名称", placeholder="如: 软件工程师")
 
-                # 保存处理后的数据
-                processed_file = f"data/processed/{job_keyword or 'all'}_processed.csv"
-                processed_df.to_csv(processed_file, index=False)
+        # 爬取按钮
+        if st.button("开始数据分析", key="analyze_btn"):
+            with st.spinner("正在从实习僧校招平台获取数据..."):
+                raw_df = crawl_jobs(job_keyword)
 
-                # 将数据存入session state
-                st.session_state.processed_df = processed_df
+                if not raw_df.empty:
+                    # 数据处理
+                    processed_df = process_data(raw_df)
 
-                # 显示成功消息
-                st.success("数据分析完成!")
+                    # 保存处理后的数据
+                    processed_file = f"data/processed/{job_keyword or 'all'}_processed.csv"
+                    processed_df.to_csv(processed_file, index=False)
+
+                    # 将数据存入session state
+                    st.session_state.processed_df = processed_df
+                    st.session_state.analysis_mode = "keyword"
+
+                    # 显示成功消息
+                    st.success("数据分析完成!")
+
+    else:  # 全局数据分析
+        st.info("全局分析将抓取多个热门行业的综合数据，进行横向对比分析，了解当前行业动态")
+
+        if st.button("🚀 开始全局数据分析", key="global_analyze_btn",
+                     help="这将花费较长时间抓取大量数据"):
+            with st.spinner("正在获取全局数据，这可能需要几分钟..."):
+                raw_df = crawl_global_data()
+
+                if not raw_df.empty:
+                    # 数据处理
+                    processed_df = process_data(raw_df)
+
+                    # 保存处理后的数据
+                    processed_file = "data/processed/global_processed.csv"
+                    processed_df.to_csv(processed_file, index=False)
+
+                    # 将数据存入session state
+                    st.session_state.processed_df = processed_df
+                    st.session_state.analysis_mode = "global"
+
+                    # 显示成功消息
+                    st.success("全局数据分析完成!")
 
 # 主页面内容
 st.title("📈 招聘（校招）数据分析平台")
@@ -121,15 +164,19 @@ st.markdown("""
 <div class="card">
     <h3>使用说明</h3>
     <ol>
-        <li>在左侧边栏输入要分析的职位名称</li>
-        <li>点击 <strong>开始数据分析</strong> 按钮</li>
+        <li>在左侧边栏选择分析模式：
+            <ul>
+                <li><strong>关键词分析</strong>：针对特定职位进行深度分析</li>
+                <li><strong>全局数据分析</strong>：获取平台所有热门职位进行横向对比</li>
+            </ul>
+        </li>
+        <li>点击相应的开始分析按钮</li>
         <li>系统将自动从实习僧校招平台抓取数据</li>
         <li>分析结果将以可视化图表形式展示</li>
     </ol>
     <p><small>注意：本平台仅用于教育目的，数据分析结果仅供参考</small></p>
 </div>
 """, unsafe_allow_html=True)
-
 
 if 'processed_df' in st.session_state:
     st.markdown("---")
@@ -141,7 +188,11 @@ if 'processed_df' in st.session_state:
     )
 
     # 数据分析可视化
-    create_visualizations(st.session_state.processed_df)
+    if st.session_state.get('analysis_mode') == 'global':
+        create_global_visualizations(st.session_state.processed_df)
+    else:
+        create_visualizations(st.session_state.processed_df)
+
 # 页面底部信息
 st.markdown("---")
 st.caption("© 2025 招聘（校招）数据分析平台 | 使用Python & Streamlit构建 | 数据来自实习僧校招平台 | by YUXIAN")

@@ -6,6 +6,7 @@ from fake_useragent import UserAgent
 from urllib.parse import quote
 import streamlit as st
 from utils import setup_directories, create_progress_bar, complete_progress
+import re
 
 
 def get_headers():
@@ -120,4 +121,70 @@ def crawl_jobs(keyword):
         return df
     else:
         complete_progress(progress_bar, status_text, "未爬取到任何职位信息")
+        return pd.DataFrame()
+
+
+def crawl_global_data():
+    """全局数据抓取函数"""
+    setup_directories()
+    headers = get_headers()
+
+    # 定义多个热门职位关键词进行全局抓取
+    global_keywords = ['']
+    all_global_jobs = []
+
+    progress_bar, status_text = create_progress_bar()
+    total_keywords = len(global_keywords)
+
+    for index, keyword in enumerate(global_keywords):
+        keyword_encoded = quote(keyword) if keyword else ''
+        status_text.text(f"正在抓取关键词: {keyword or '全部职位'} ({index + 1}/{total_keywords})")
+
+        page = 1
+        max_pages_per_keyword = 13  # 每个关键词最多抓取13页
+
+        while page <= max_pages_per_keyword:
+            url = f"https://www.shixiseng.com/interns?page={page}&type=school&keyword={keyword_encoded}&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
+
+            try:
+                response = requests.get(url, headers=headers)
+                response.raise_for_status()
+                soup = BeautifulSoup(response.text, 'html.parser')
+
+                items = soup.select('.intern-wrap.school-point.intern-item')
+                if not items:
+                    break
+
+                for item in items:
+                    job_info = extract_job_info(item)
+                    if job_info:
+                        all_global_jobs.append(job_info)
+
+                # 检查是否有下一页
+                if soup.select_one('.btn-next[disabled]'):
+                    break
+
+                page += 1
+                time.sleep(0.5)  # 减少等待时间
+
+            except Exception as e:
+                st.error(f"抓取关键词 '{keyword}' 第{page}页时出错: {e}")
+                break
+
+        # 更新进度
+        progress = ((index + 1) / total_keywords) * 100
+        progress_bar.progress(int(progress))
+
+    # 去重处理
+    if all_global_jobs:
+        df = pd.DataFrame(all_global_jobs)
+        df = df.drop_duplicates(subset=['职位名称', '公司名称', '城市'])
+
+        filename = "data/raw/global_jobs.csv"
+        df.to_csv(filename, index=False, encoding='utf-8-sig')
+
+        complete_progress(progress_bar, status_text, f"全局数据抓取完成! 共获取{len(df)}个职位")
+        return df
+    else:
+        complete_progress(progress_bar, status_text, "未爬取到任何全局职位信息")
         return pd.DataFrame()
