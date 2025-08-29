@@ -2,10 +2,11 @@ import streamlit as st
 from crawler import crawl_jobs
 from data_processor import process_data
 from visualizer import create_visualizations
-from utils import get_city_mapping, setup_directories
+from utils import setup_directories
 import pandas as pd
+import time
 
-# 设置页面
+# 页面设置
 st.set_page_config(
     page_title="招聘数据分析平台",
     page_icon="📊",
@@ -13,104 +14,134 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# 设置目录
-setup_directories()
-
 # 自定义CSS样式
 st.markdown("""
 <style>
-    .reportview-container {
-        background: #f0f2f6;
+    /* 主容器样式 */
+    .main {
+        background-color: #f8f9fa;
     }
-    .sidebar .sidebar-content {
-        background: #2e5266;
-        color: white;
+
+    /* 标题样式 */
+    .title {
+        color: #2c3e50;
+        font-size: 2.5rem;
+        font-weight: bold;
+        margin-bottom: 1rem;
     }
+
+    /* 卡片样式 */
+    .card {
+        background-color: white;
+        border-radius: 10px;
+        padding: 1.5rem;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        margin-bottom: 1.5rem;
+    }
+
+    /* 按钮样式 */
     .stButton>button {
         background-color: #4CAF50;
         color: white;
-        border-radius: 5px;
+        border-radius: 8px;
         padding: 0.5rem 1rem;
+        font-weight: bold;
+        border: none;
+        transition: all 0.3s;
     }
-    .stTextInput>div>div>input, .stSelectbox>div>div>select {
-        border-radius: 5px;
+
+    .stButton>button:hover {
+        background-color: #45a049;
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.2);
     }
-    .css-1d391kg, .st-bv {
-        background-color: #fff;
+
+    /* 输入框样式 */
+    .stTextInput>div>div>input {
+        border-radius: 8px;
+        padding: 0.5rem 1rem;
+        border: 1px solid #ddd;
+    }
+
+    /* 侧边栏样式 */
+    .sidebar .sidebar-content {
+        background-color: #2c3e50;
+        color: white;
+    }
+
+    /* 表格样式 */
+    .stDataFrame {
         border-radius: 10px;
-        padding: 15px;
-        box-shadow: 0px 2px 10px rgba(0,0,0,0.1);
+        box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+    }
+
+    /* 图表容器样式 */
+    .stPlotlyChart, .stPyplot {
+        border-radius: 10px;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        background-color: white;
+        padding: 1rem;
     }
 </style>
 """, unsafe_allow_html=True)
 
+# 初始化目录
+setup_directories()
+
 # 侧边栏 - 控制面板
 with st.sidebar:
-    st.title("🔍 招聘数据分析平台")
+    st.title("🔍 控制面板")
     st.markdown("---")
 
     # 职位搜索
-    job_keyword = st.text_input("职位名称", placeholder="输入职位名称如'软件工程师'")
-
-    # 城市选择
-    cities = list(get_city_mapping().keys())
-    selected_cities = st.multiselect(
-        "选择城市",
-        options=cities,
-        default=["上海", "北京", "深圳"]
-    )
-
-    if not selected_cities:
-        selected_city = "全国"
-    elif len(selected_cities) > 1:
-        selected_city = "多城市"
-    else:
-        selected_city = selected_cities[0]
+    job_keyword = st.text_input("输入职位名称", placeholder="如: 软件工程师")
 
     # 爬取按钮
-    if st.button("开始数据分析"):
+    if st.button("开始数据分析", key="analyze_btn"):
         with st.spinner("正在从实习僧校招平台获取数据..."):
-            raw_df = crawl_jobs(job_keyword, selected_city)
+            raw_df = crawl_jobs(job_keyword)
 
             if not raw_df.empty:
                 # 数据处理
                 processed_df = process_data(raw_df)
 
                 # 保存处理后的数据
-                processed_file = f"data/processed/{job_keyword or 'all'}_{selected_city}_processed.csv"
+                processed_file = f"data/processed/{job_keyword or 'all'}_processed.csv"
                 processed_df.to_csv(processed_file, index=False)
 
-                # 分析及可视化
-                create_visualizations(processed_df)
+                # 将数据存入session state
+                st.session_state.processed_df = processed_df
 
-                # 显示原始数据预览
-                st.subheader("📋 原始数据预览")
-                st.dataframe(processed_df.head(10))
+                # 显示成功消息
+                st.success("数据分析完成!")
 
 # 主页面内容
-st.title("📈 招聘网站数据分析平台")
+st.title("📈 招聘数据分析平台")
 st.markdown("""
-### 使用说明
-1. 在左侧边栏输入要分析的职位名称
-2. 选择一个或多个城市进行分析
-3. 点击 **开始数据分析** 按钮启动分析流程
-4. 系统将自动从实习僧校招平台抓取数据
-5. 分析结果将以可视化图表形式展示
+<div class="card">
+    <h3>使用说明</h3>
+    <ol>
+        <li>在左侧边栏输入要分析的职位名称</li>
+        <li>点击 <strong>开始数据分析</strong> 按钮</li>
+        <li>系统将自动从实习僧校招平台抓取数据</li>
+        <li>分析结果将以可视化图表形式展示</li>
+    </ol>
+    <p><small>注意：本平台仅用于教育目的，数据分析结果仅供参考</small></p>
+</div>
+""", unsafe_allow_html=True)
 
-> **注意**：本平台仅用于教育目的，数据分析结果仅供参考
-""")
 
-# 示例展示
-st.subheader("示例分析：软件工程师岗位（上海）")
-example_df = pd.DataFrame({
-    '职位名称': ['Java开发工程师', 'Python工程师', '前端开发', '大数据工程师'],
-    '平均薪资': [15.5, 17.2, 14.8, 18.5],
-    '城市': ['上海', '上海', '上海', '上海'],
-    '学历要求': ['本科', '硕士', '本科', '硕士'],
-    '行业': ['互联网/软件', '人工智能', '电子商务', '金融科技']
-})
-st.dataframe(example_df)
+if 'processed_df' in st.session_state:
+    st.markdown("---")
+    st.subheader("📋 职位数据表格")
+    st.dataframe(
+        st.session_state.processed_df,
+        height=500,
+        width='stretch'
+    )
 
+    # 数据分析可视化
+    create_visualizations(st.session_state.processed_df)
 # 页面底部信息
 st.markdown("---")
 st.caption("© 2025 招聘数据分析平台 | 使用Python & Streamlit构建")

@@ -1,26 +1,23 @@
 import os
+import time
 import pandas as pd
 import streamlit as st
 
-# 创建必要的目录结构
 def setup_directories():
+    """创建必要的目录结构"""
     os.makedirs("data/raw", exist_ok=True)
     os.makedirs("data/processed", exist_ok=True)
 
-# 获取城市名称与编码映射
-def get_city_mapping():
-    return {
-        "全国": "",
-        "北京": "北京",
-        "上海": "上海",
-        "广州": "广州",
-        "深圳": "深圳",
-        "杭州": "杭州",
-        "成都": "成都",
-        "武汉": "武汉",
-        "南京": "南京",
-        "苏州": "苏州",
-        "天津": "天津",
-        "重庆": "重庆",
-        # 添加更多城市...
-    }
+def create_progress_bar():
+    """创建自定义进度条组件"""
+    progress_bar = st.progress(0)
+    status_text = st.empty()
+    return progress_bar, status_text
+
+def complete_progress(progress_bar, status_text, message):
+    """完成进度条并显示最终状态"""
+    progress_bar.progress(100)
+    status_text.success(message)
+    time.sleep(1)
+    progress_bar.empty()
+    status_text.empty()
