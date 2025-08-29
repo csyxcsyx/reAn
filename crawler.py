@@ -125,53 +125,49 @@ def crawl_jobs(keyword):
 
 
 def crawl_global_data():
-    """全局数据抓取函数 - 直接爬取所有页面（增强版）"""
+    """全局数据抓取函数 - 直接爬取所有页面（可配置版）"""
     setup_directories()
     headers = get_headers()
+
+    # 获取前端设置，如果没有设置则使用默认值
+    crawl_settings = st.session_state.get('crawl_settings', {})
+    max_pages_config = crawl_settings.get('max_pages', 100)
+    delay_time = crawl_settings.get('delay_time', 1.5)
+    timeout_setting = crawl_settings.get('timeout', 15)
 
     all_global_jobs = []
 
     progress_bar, status_text = create_progress_bar()
     status_text.text("开始全局数据抓取...")
 
-    # 首先获取总页数（多种方法尝试）
+    # 首先获取总页数
     total_pages = 1
     try:
         first_page_url = "https://www.shixiseng.com/interns?page=1&type=school&keyword=&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
-        response = requests.get(first_page_url, headers=headers, timeout=10)
+        response = requests.get(first_page_url, headers=headers, timeout=timeout_setting)
         response.raise_for_status()
         soup = BeautifulSoup(response.text, 'html.parser')
 
-        # 方法1：通过分页按钮获取总页数
-        page_buttons = soup.select('.number')
-        if page_buttons:
-            total_pages = int(page_buttons[-1].text)
+        # 提取总页数
+        page_links = soup.select('.number')
+        if page_links:
+            total_pages = int(page_links[-1].text) if page_links else 1
         else:
-            # 方法2：通过最后一页按钮获取
-            last_page_btn = soup.select_one('.btn-next')
-            if last_page_btn and last_page_btn.get('href'):
-                # 从href中提取页数
-                import re
-                match = re.search(r'page=(\d+)', last_page_btn.get('href', ''))
-                if match:
-                    total_pages = int(match.group(1))
-
-            # 方法3：通过职位数量估算（每页通常20个职位）
-            total_jobs_elem = soup.select_one('.total.j_tip')
-            if total_jobs_elem:
-                match = re.search(r'(\d+)', total_jobs_elem.text)
-                if match:
-                    total_jobs = int(match.group(1))
-                    total_pages = max(1, (total_jobs + 19) // 20)  # 向上取整
+            # 如果没有分页链接，可能只有一页
+            total_pages = 1
 
         status_text.text(f"检测到共有 {total_pages} 页数据，开始爬取...")
 
     except Exception as e:
-        st.warning(f"获取总页数时出错: {e}，将尝试爬取前50页")
-        total_pages = 50
+        st.error(f"获取总页数时出错: {e}")
+        total_pages = max_pages_config  # 使用配置的最大页数
+        status_text.text(f"无法获取总页数，将爬取最多 {max_pages_config} 页...")
 
-    # 设置最大爬取页数限制
-    max_pages_to_crawl = min(total_pages, 1000)
+    # 设置最大爬取页数限制（取检测到的总页数和配置的最大页数中的较小值）
+    max_pages_to_crawl = min(total_pages, max_pages_config)
+
+    # 显示爬取配置信息
+    st.info(f"爬取配置: 最大页数={max_pages_to_crawl}, 请求间隔={delay_time}秒, 超时={timeout_setting}秒")
 
     # 开始爬取每一页
     current_page = 1
@@ -182,13 +178,8 @@ def crawl_global_data():
 
         try:
             status_text.text(f"正在爬取第 {current_page}/{max_pages_to_crawl} 页...")
-            response = requests.get(url, headers=headers, timeout=15)
+            response = requests.get(url, headers=headers, timeout=timeout_setting)
             response.raise_for_status()
-
-            # 检查是否返回了有效内容
-            if len(response.text) < 1000:
-                status_text.text(f"第 {current_page} 页返回内容过少，可能已到达末尾")
-                break
 
             soup = BeautifulSoup(response.text, 'html.parser')
 
@@ -211,26 +202,27 @@ def crawl_global_data():
             progress = (current_page / max_pages_to_crawl) * 100
             progress_bar.progress(int(progress))
 
-            # 检查是否应该停止（空页或错误页）
-            if page_jobs_count == 0:
-                status_text.text("连续获取到空页面，停止爬取")
+            # 检查是否有下一页
+            next_button = soup.select_one('.btn-next')
+            if next_button and 'disabled' in next_button.get('class', []):
+                status_text.text("已到达最后一页，停止爬取")
                 break
 
             current_page += 1
-            time.sleep(1.5)  # 添加延迟避免请求过快
+            time.sleep(delay_time)  # 使用配置的延迟时间
 
         except requests.exceptions.Timeout:
             st.warning(f"第 {current_page} 页请求超时，跳过此页")
             current_page += 1
-            time.sleep(3)
+            time.sleep(delay_time * 2)  # 超时后等待更长时间
         except requests.exceptions.RequestException as e:
             st.error(f"网络请求错误（第{current_page}页）: {e}")
-            time.sleep(3)
+            time.sleep(delay_time * 2)
             current_page += 1
         except Exception as e:
             st.error(f"爬取第{current_page}页时出错: {e}")
             current_page += 1
-            time.sleep(2)
+            time.sleep(delay_time)
 
     # 数据处理
     if all_global_jobs:

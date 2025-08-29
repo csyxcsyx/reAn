@@ -9,7 +9,7 @@ import time
 # 页面设置
 st.set_page_config(
     page_title="招聘（校招）数据分析平台",
-    page_icon="📊",
+    page_icon=":star2:",
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -136,10 +136,50 @@ with st.sidebar:
                     st.success("数据分析完成!")
 
     else:  # 全局数据分析
-        st.info("全局分析将抓取多个热门行业的综合数据，进行横向对比分析，了解当前行业动态")
+        st.info("全局分析将抓取平台所有职位数据，进行横向对比分析")
+
+        # 添加最大爬取页数控制
+        st.markdown("---")
+        st.subheader("⚙️ 爬取设置")
+
+        max_pages = st.slider(
+            "最大爬取页数（获取的数据越多，分析结果越客观）",
+            min_value=70,
+            max_value=700,
+            value=130,
+            step=30,
+            help="设置最多爬取多少页数据（每页约20个职位）"
+        )
+
+        # 高级设置（可折叠）
+        with st.expander("高级设置"):
+            delay_time = st.slider(
+                "请求间隔(秒)",
+                min_value=0.7,
+                max_value=5.3,
+                value=1.3,
+                step=0.1,
+                help="设置每次请求之间的延迟时间，避免请求过快"
+            )
+
+            timeout_setting = st.slider(
+                "请求超时(秒)",
+                min_value=3,
+                max_value=27,
+                value=13,
+                step=1,
+                help="设置每个请求的超时时间"
+            )
 
         if st.button("🚀 开始全局数据分析", key="global_analyze_btn",
                      help="这将花费较长时间抓取大量数据"):
+            # 将设置保存到session state
+            st.session_state.crawl_settings = {
+                'max_pages': max_pages,
+                'delay_time': delay_time,
+                'timeout': timeout_setting
+            }
+
             with st.spinner("正在获取全局数据，这可能需要几分钟..."):
                 raw_df = crawl_global_data()
 
@@ -159,7 +199,7 @@ with st.sidebar:
                     st.success("全局数据分析完成!")
 
 # 主页面内容
-st.title("📈 招聘（校招）数据分析平台")
+st.title(":dog: 招聘（校招）数据分析平台")
 st.markdown("""
 <div class="card">
     <h3>使用说明</h3>
