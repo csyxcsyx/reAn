@@ -23,11 +23,6 @@ def parse_salary(salary_str):
     if not salary_str or '面议' in salary_str:
         return None
 
-    if '天' in salary_str:
-        daily_range = salary_str.split('-')[0]
-        daily_low = float(''.join(filter(str.isdigit, daily_range.split('元')[0])))
-        return round(daily_low * 21 / 1000, 1)
-
     salary_clean = salary_str.replace('k', '000').replace('K', '000').replace('以上', '')
     numbers = [float(''.join(filter(str.isdigit, part))) for part in salary_clean.split('-')]
 
