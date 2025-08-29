@@ -8,7 +8,7 @@ import time
 
 # 页面设置
 st.set_page_config(
-    page_title="招聘数据分析平台",
+    page_title="招聘（校招）数据分析平台",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -116,7 +116,7 @@ with st.sidebar:
                 st.success("数据分析完成!")
 
 # 主页面内容
-st.title("📈 招聘数据分析平台")
+st.title("📈 招聘（校招）数据分析平台")
 st.markdown("""
 <div class="card">
     <h3>使用说明</h3>
@@ -144,4 +144,4 @@ if 'processed_df' in st.session_state:
     create_visualizations(st.session_state.processed_df)
 # 页面底部信息
 st.markdown("---")
-st.caption("© 2025 招聘数据分析平台 | 使用Python & Streamlit构建")
+st.caption("© 2025 招聘（校招）数据分析平台 | 使用Python & Streamlit构建 | 数据来自实习僧校招平台 | by YUXIAN")
