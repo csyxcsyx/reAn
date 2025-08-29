@@ -125,66 +125,129 @@ def crawl_jobs(keyword):
 
 
 def crawl_global_data():
-    """全局数据抓取函数"""
+    """全局数据抓取函数 - 直接爬取所有页面（增强版）"""
     setup_directories()
     headers = get_headers()
 
-    # 定义多个热门职位关键词进行全局抓取
-    global_keywords = ['']
     all_global_jobs = []
 
     progress_bar, status_text = create_progress_bar()
-    total_keywords = len(global_keywords)
+    status_text.text("开始全局数据抓取...")
 
-    for index, keyword in enumerate(global_keywords):
-        keyword_encoded = quote(keyword) if keyword else ''
-        status_text.text(f"正在抓取关键词: {keyword or '全部职位'} ({index + 1}/{total_keywords})")
+    # 首先获取总页数（多种方法尝试）
+    total_pages = 1
+    try:
+        first_page_url = "https://www.shixiseng.com/interns?page=1&type=school&keyword=&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
+        response = requests.get(first_page_url, headers=headers, timeout=10)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, 'html.parser')
 
-        page = 1
-        max_pages_per_keyword = 13  # 每个关键词最多抓取13页
+        # 方法1：通过分页按钮获取总页数
+        page_buttons = soup.select('.number')
+        if page_buttons:
+            total_pages = int(page_buttons[-1].text)
+        else:
+            # 方法2：通过最后一页按钮获取
+            last_page_btn = soup.select_one('.btn-next')
+            if last_page_btn and last_page_btn.get('href'):
+                # 从href中提取页数
+                import re
+                match = re.search(r'page=(\d+)', last_page_btn.get('href', ''))
+                if match:
+                    total_pages = int(match.group(1))
 
-        while page <= max_pages_per_keyword:
-            url = f"https://www.shixiseng.com/interns?page={page}&type=school&keyword={keyword_encoded}&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
+            # 方法3：通过职位数量估算（每页通常20个职位）
+            total_jobs_elem = soup.select_one('.total.j_tip')
+            if total_jobs_elem:
+                match = re.search(r'(\d+)', total_jobs_elem.text)
+                if match:
+                    total_jobs = int(match.group(1))
+                    total_pages = max(1, (total_jobs + 19) // 20)  # 向上取整
 
-            try:
-                response = requests.get(url, headers=headers)
-                response.raise_for_status()
-                soup = BeautifulSoup(response.text, 'html.parser')
+        status_text.text(f"检测到共有 {total_pages} 页数据，开始爬取...")
 
-                items = soup.select('.intern-wrap.school-point.intern-item')
-                if not items:
-                    break
+    except Exception as e:
+        st.warning(f"获取总页数时出错: {e}，将尝试爬取前50页")
+        total_pages = 50
 
-                for item in items:
-                    job_info = extract_job_info(item)
-                    if job_info:
-                        all_global_jobs.append(job_info)
+    # 设置最大爬取页数限制
+    max_pages_to_crawl = min(total_pages, 1000)
 
-                # 检查是否有下一页
-                if soup.select_one('.btn-next[disabled]'):
-                    break
+    # 开始爬取每一页
+    current_page = 1
+    successful_pages = 0
 
-                page += 1
-                time.sleep(0.5)  # 减少等待时间
+    while current_page <= max_pages_to_crawl:
+        url = f"https://www.shixiseng.com/interns?page={current_page}&type=school&keyword=&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
 
-            except Exception as e:
-                st.error(f"抓取关键词 '{keyword}' 第{page}页时出错: {e}")
+        try:
+            status_text.text(f"正在爬取第 {current_page}/{max_pages_to_crawl} 页...")
+            response = requests.get(url, headers=headers, timeout=15)
+            response.raise_for_status()
+
+            # 检查是否返回了有效内容
+            if len(response.text) < 1000:
+                status_text.text(f"第 {current_page} 页返回内容过少，可能已到达末尾")
                 break
 
-        # 更新进度
-        progress = ((index + 1) / total_keywords) * 100
-        progress_bar.progress(int(progress))
+            soup = BeautifulSoup(response.text, 'html.parser')
 
-    # 去重处理
+            items = soup.select('.intern-wrap.school-point.intern-item')
+            if not items:
+                status_text.text(f"第 {current_page} 页未找到职位信息，停止爬取")
+                break
+
+            page_jobs_count = 0
+            for item in items:
+                job_info = extract_job_info(item)
+                if job_info:
+                    all_global_jobs.append(job_info)
+                    page_jobs_count += 1
+
+            successful_pages += 1
+            status_text.text(f"第 {current_page}/{max_pages_to_crawl} 页完成，获取 {page_jobs_count} 个职位")
+
+            # 更新进度
+            progress = (current_page / max_pages_to_crawl) * 100
+            progress_bar.progress(int(progress))
+
+            # 检查是否应该停止（空页或错误页）
+            if page_jobs_count == 0:
+                status_text.text("连续获取到空页面，停止爬取")
+                break
+
+            current_page += 1
+            time.sleep(1.5)  # 添加延迟避免请求过快
+
+        except requests.exceptions.Timeout:
+            st.warning(f"第 {current_page} 页请求超时，跳过此页")
+            current_page += 1
+            time.sleep(3)
+        except requests.exceptions.RequestException as e:
+            st.error(f"网络请求错误（第{current_page}页）: {e}")
+            time.sleep(3)
+            current_page += 1
+        except Exception as e:
+            st.error(f"爬取第{current_page}页时出错: {e}")
+            current_page += 1
+            time.sleep(2)
+
+    # 数据处理
     if all_global_jobs:
         df = pd.DataFrame(all_global_jobs)
+
+        # 去重处理
+        initial_count = len(df)
         df = df.drop_duplicates(subset=['职位名称', '公司名称', '城市'])
+        final_count = len(df)
 
         filename = "data/raw/global_jobs.csv"
         df.to_csv(filename, index=False, encoding='utf-8-sig')
 
-        complete_progress(progress_bar, status_text, f"全局数据抓取完成! 共获取{len(df)}个职位")
+        complete_progress(progress_bar, status_text,
+                          f"全局数据抓取完成! 共爬取{successful_pages}页，获取{initial_count}个职位，去重后{final_count}个职位")
         return df
     else:
-        complete_progress(progress_bar, status_text, "未爬取到任何全局职位信息")
+        complete_progress(progress_bar, status_text,
+                          f"未爬取到任何职位信息，尝试了{current_page - 1}页")
         return pd.DataFrame()
