@@ -1,130 +1,88 @@
 import pandas as pd
-import numpy as np
 import re
-from typing import Dict, List, Tuple
-import logging
-
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+import streamlit as st
 
 
-class DataProcessor:
-    def __init__(self):
-        # 学历映射表
-        self.education_map = {
-            '不限': '不限',
-            '大专': '大专',
-            '本科': '本科',
-            '硕士': '硕士',
-            '博士': '博士',
-            '应届毕业生': '本科',
-            '在校生': '不限'
-        }
+def clean_experience(text):
+    """清洗经验要求字段"""
+    if not text or not isinstance(text, str):
+        return text
+    return re.sub(r'应届生|毕业\d+年以内|在校生', '应届生', text)
 
-    def extract_salary(self, salary_text: str) -> Tuple[float, float, float]:
-        """提取薪资信息"""
-        if not salary_text or '面议' in salary_text:
-            return np.nan, np.nan, np.nan
 
-        try:
-            # 处理各种薪资格式
-            if '元/天' in salary_text:
-                daily_rate = float(re.search(r'(\d+)(\.\d+)?', salary_text.replace(',', '')).group())
-                monthly_low = daily_rate * 21.75  # 假设每月21.75个工作日
-                monthly_high = monthly_low
-                avg_salary = monthly_low
-            elif '元/月' in salary_text:
-                numbers = re.findall(r'(\d+)(?:-|~)?(\d+)?', salary_text.replace(',', ''))
-                if numbers:
-                    low = float(numbers[0][0])
-                    high = float(numbers[0][1]) if numbers[0][1] else low
-                    monthly_low = low
-                    monthly_high = high
-                    avg_salary = (low + high) / 2
-            elif '千/月' in salary_text or 'k/月' in salary_text:
-                numbers = re.findall(r'(\d+)(?:-|~)?(\d+)?', salary_text.replace(',', ''))
-                if numbers:
-                    low = float(numbers[0][0]) * 1000
-                    high = float(numbers[0][1]) * 1000 if numbers[0][1] else low
-                    monthly_low = low
-                    monthly_high = high
-                    avg_salary = (low + high) / 2
-            elif '万/月' in salary_text:
-                numbers = re.findall(r'(\d+)(?:-|~)?(\d+)?', salary_text.replace(',', ''))
-                if numbers:
-                    low = float(numbers[0][0]) * 10000
-                    high = float(numbers[0][1]) * 10000 if numbers[0][1] else low
-                    monthly_low = low
-                    monthly_high = high
-                    avg_salary = (low + high) / 2
-            else:
-                return np.nan, np.nan, np.nan
+def clean_degree(text):
+    """清洗学历要求字段"""
+    if not text or not isinstance(text, str):
+        return text
+    mappings = {
+        '本科': '本科',
+        '硕士': '硕士',
+        '博士': '博士',
+        '大专': '大专',
+        '不限': '无要求',
+        '高中': '高中及以下'
+    }
+    for k, v in mappings.items():
+        if k in text:
+            return v
+    return '其他'
 
-            return monthly_low, monthly_high, avg_salary
 
-        except Exception as e:
-            logger.warning(f"解析薪资失败: {salary_text}, 错误: {e}")
-            return np.nan, np.nan, np.nan
+def clean_scale(text):
+    """清洗公司规模字段"""
+    if not text or not isinstance(text, str):
+        return text
+    mappings = {
+        '少于15人': '小型(15人以下)',
+        '50-150人': '中型(50-150人)',
+        '150-500人': '中型(150-500人)',
+        '500-2000人': '大型(500-2000人)',
+        '2000人以上': '大型(2000人以上)'
+    }
+    for k, v in mappings.items():
+        if k in text:
+            return v
+    return text
 
-    def clean_education(self, education_text: str) -> str:
-        """清洗学历要求"""
-        if not education_text:
-            return '不限'
 
-        for key, value in self.education_map.items():
-            if key in education_text:
-                return value
+def process_data(raw_df):
+    """数据处理主函数"""
+    if raw_df.empty:
+        st.warning("没有数据需要处理")
+        return raw_df
 
-        return '不限'
+    # 复制原始数据避免污染
+    df = raw_df.copy()
 
-    def extract_skills(self, job_detail: str) -> List[str]:
-        """从职位描述中提取技能关键词 :cite[3]:cite[5]"""
-        if not job_detail:
-            return []
+    # 数据清洗
+    st.info("正在进行数据清洗...")
+    df['经验要求'] = df['经验要求'].apply(clean_experience)
+    df['学历要求'] = df['学历要求'].apply(clean_degree)
+    df['公司规模'] = df['公司规模'].apply(clean_scale)
 
-        # 常见技能关键词
-        skill_keywords = [
-            'Python', 'SQL', 'Excel', 'Tableau', 'Power BI', 'R语言', 'SPSS', 'SAS',
-            '机器学习', '数据挖掘', '统计分析', '数据可视化', 'Hadoop', 'Spark',
-            '数据库', 'MySQL', 'PostgreSQL', 'MongoDB', 'Linux', 'Java', 'C++',
-            'TensorFlow', 'PyTorch', '深度学习', '自然语言处理', '计算机视觉',
-            '大数据', '数据清洗', '数据建模', '业务分析', '需求分析'
-        ]
+    # 添加薪资段位分类
+    def categorize_salary(value):
+        if pd.isna(value):
+            return '面议'
+        value = float(value)
+        if value < 5: return '5k以下'
+        if value < 10: return '5-10k'
+        if value < 15: return '10-15k'
+        if value < 20: return '15-20k'
+        return '20k以上'
 
-        found_skills = []
-        for skill in skill_keywords:
-            if skill in job_detail:
-                found_skills.append(skill)
+    df['薪资段位'] = df['平均薪资'].apply(categorize_salary)
 
-        return found_skills
+    # 提取工作地点中的城市
+    df['城市'] = df['城市'].str.replace('·.+', '', regex=True)
 
-    def process_data(self, df: pd.DataFrame) -> pd.DataFrame:
-        """处理数据主函数"""
-        # 复制数据，避免修改原始数据
-        processed_df = df.copy()
+    st.success("数据清洗完成!")
+    return df
 
-        # 处理薪资
-        salary_data = processed_df['salary'].apply(self.extract_salary)
-        processed_df['salary_low'] = salary_data.apply(lambda x: x[0] if x else np.nan)
-        processed_df['salary_high'] = salary_data.apply(lambda x: x[1] if x else np.nan)
-        processed_df['salary_avg'] = salary_data.apply(lambda x: x[2] if x else np.nan)
 
-        # 处理学历要求
-        processed_df['education'] = processed_df['education'].apply(self.clean_education)
-
-        # 提取技能
-        processed_df['skills'] = processed_df['job_detail'].apply(self.extract_skills)
-
-        # 处理城市
-        processed_df['city'] = processed_df['city'].str.replace('市', '').replace('省', '')
-
-        # 添加数据源标记
-        processed_df['source'] = '实习僧'
-
-        # 删除重复数据
-        processed_df = processed_df.drop_duplicates(subset=['title', 'company', 'city'])
-
-        # 重置索引
-        processed_df = processed_df.reset_index(drop=True)
-
-        return processed_df
+# 测试代码
+if __name__ == "__main__":
+    # 测试数据处理功能
+    test_df = pd.read_csv("data/raw/软件工程师_上海_jobs.csv")
+    cleaned_df = process_data(test_df)
+    print(cleaned_df.head())
