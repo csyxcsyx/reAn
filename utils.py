@@ -1,6 +1,5 @@
 import os
 import time
-import pandas as pd
 import streamlit as st
 from threading import Lock
 

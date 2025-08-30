@@ -3,8 +3,6 @@ from crawler import crawl_jobs, crawl_global_data
 from data_processor import process_data
 from visualizer import create_visualizations, create_global_visualizations
 from utils import setup_directories
-import pandas as pd
-import time
 from ai_analyzer import integrate_ai_features
 import datetime
 

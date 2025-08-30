@@ -6,7 +6,6 @@ from fake_useragent import UserAgent
 from urllib.parse import quote
 import streamlit as st
 from utils import setup_directories, create_progress_bar, complete_progress
-import re
 import concurrent.futures
 from threading import Lock
 import queue
@@ -123,11 +122,26 @@ def crawl_jobs(keyword):
 
     all_jobs = []
     all_errors = []  # 收集错误信息
-    max_pages = 70
+    max_pages = 70  # 初始最大页数
     threads = 3  # 使用三线程
 
     progress_bar, status_text = create_progress_bar()
     status_text.text(f"开始爬取: {keyword or '全部'} 职位... (使用{threads}线程)")
+
+    # 首先获取实际总页数
+    try:
+        first_page_url = f"https://www.shixiseng.com/interns?page=1&type=school&keyword={keyword_encoded}&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
+        response = requests.get(first_page_url, headers=headers, timeout=15)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, 'html.parser')
+
+        page_links = soup.select('.number')
+        if page_links:
+            actual_pages = int(page_links[-1].text) if page_links else 1
+            max_pages = min(actual_pages, max_pages)  # 使用实际页数和70中的较小值
+            status_text.text(f"检测到共有 {max_pages} 页数据，开始爬取...")
+    except Exception as e:
+        st.warning(f"获取总页数时出错: {e}, 将使用默认最大页数 {max_pages}")
 
     # 创建页面队列
     page_queue = queue.Queue()
@@ -149,18 +163,11 @@ def crawl_jobs(keyword):
                     if error_msg:
                         all_errors.append(error_msg)
 
-                # 更新进度（在主线程中处理）
-                progress_info = {
-                    'current_page': page,
-                    'total_pages': max_pages,
-                    'remaining': page_queue.qsize(),
-                    'jobs_count': len(all_jobs)
-                }
-
                 # 如果没有下一页，清空队列
                 if not has_next:
                     while not page_queue.empty():
                         page_queue.get_nowait()
+                    break  # 退出循环，不再处理后续页面
 
             except queue.Empty:
                 break
@@ -179,9 +186,11 @@ def crawl_jobs(keyword):
         # 在主线程中更新进度
         while not all(future.done() for future in futures):
             with data_lock:
-                current_progress = (max_pages - page_queue.qsize()) / max_pages * 90
+                remaining_pages = page_queue.qsize()
+                completed_pages = max_pages - remaining_pages
+                current_progress = completed_pages / max_pages * 90
                 status_text.text(
-                    f"已爬取 {max_pages - page_queue.qsize()}/{max_pages} 页，获取 {len(all_jobs)} 个职位...")
+                    f"正在爬取 {completed_pages}/{max_pages} 页，已获取到 {len(all_jobs)} 个职位...")
                 progress_bar.progress(int(current_progress))
 
             time.sleep(0.5)  # 降低更新频率
@@ -293,7 +302,7 @@ def crawl_global_data():
             with data_lock:
                 current_progress = (max_pages_to_crawl - page_queue.qsize()) / max_pages_to_crawl * 90
                 status_text.text(
-                    f"已爬取 {max_pages_to_crawl - page_queue.qsize()}/{max_pages_to_crawl} 页，获取 {len(all_global_jobs)} 个职位...")
+                    f"正在爬取 {max_pages_to_crawl - page_queue.qsize()}/{max_pages_to_crawl} 页，已获取到 {len(all_global_jobs)} 个职位...")
                 progress_bar.progress(int(current_progress))
 
             time.sleep(0.5)  # 降低更新频率
