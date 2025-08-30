@@ -5,6 +5,7 @@ from visualizer import create_visualizations, create_global_visualizations
 from utils import setup_directories
 import pandas as pd
 import time
+from ai_analyzer import integrate_ai_features
 
 # 页面设置
 st.set_page_config(
@@ -199,7 +200,7 @@ with st.sidebar:
                     st.success("全局数据分析完成!")
 
 # 主页面内容
-st.title(":dog: 招聘（校招）数据分析平台")
+st.title(":sparkles: 招聘（校招）数据分析平台")
 st.markdown("""
 <div class="card">
     <h3>使用说明</h3>
@@ -211,12 +212,14 @@ st.markdown("""
             </ul>
         </li>
         <li>点击相应的开始分析按钮</li>
-        <li>系统将自动从实习僧校招平台抓取数据</li>
+        <li>系统将自动从<strong>实习僧</strong>校招平台抓取数据</li>
         <li>分析结果将以可视化图表形式展示</li>
+        <li>在获取完数据后，您可以使用控制面板中的<strong>AI智能分析</strong>功能来获得更多分析</li>
     </ol>
     <p><small>注意：本平台仅用于教育目的，数据分析结果仅供参考</small></p>
 </div>
 """, unsafe_allow_html=True)
+
 
 if 'processed_df' in st.session_state:
     st.markdown("---")
@@ -227,7 +230,10 @@ if 'processed_df' in st.session_state:
         width='stretch'
     )
 
-    # 数据分析可视化
+    # 集成AI功能
+    integrate_ai_features()
+
+    # 原有的可视化代码
     if st.session_state.get('analysis_mode') == 'global':
         create_global_visualizations(st.session_state.processed_df)
     else:

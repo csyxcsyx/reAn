@@ -4,6 +4,10 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import numpy as np
 from matplotlib import font_manager as fm
+import warnings
+
+# 忽略Seaborn的FutureWarning
+warnings.filterwarnings('ignore', category=FutureWarning, module='seaborn')
 
 
 def create_visualizations(df):
@@ -36,7 +40,7 @@ def create_visualizations(df):
     # 1. 关键指标卡片
     col1, col2, col3 = st.columns(3)
     with col1:
-        st.metric("职位总数", len(df), help="当前分析的所有职位数量")
+        st.metric("有效职位总数", len(df), help="当前分析的所有有效职位数量（已去除重复项）")
     with col2:
         top_city = df['城市'].mode()[0] if not df['城市'].empty else "N/A"
         st.metric("热门城市", top_city, help="职位数量最多的城市")
@@ -48,8 +52,8 @@ def create_visualizations(df):
     st.markdown("### 🎓 学历要求分析")
     fig, ax = plt.subplots(figsize=(10, 6))
     degree_counts = df['学历要求'].value_counts()
-    sns.barplot(x=degree_counts.values, y=degree_counts.index,
-                palette="viridis", edgecolor='black', linewidth=0.5)
+    sns.barplot(x=degree_counts.values, y=degree_counts.index, hue=degree_counts.index,
+                palette="viridis", edgecolor='black', linewidth=0.5, legend=False)
     plt.title('不同学历需求分布', fontsize=14)
     plt.xlabel('职位数量', fontsize=12)
     plt.ylabel('学历要求', fontsize=12)
@@ -119,8 +123,8 @@ def create_visualizations(df):
     st.markdown("### 🌆 城市岗位分布")
     fig, ax = plt.subplots(figsize=(12, 6))
     city_counts = df['城市'].value_counts().head(15)
-    sns.barplot(x=city_counts.values, y=city_counts.index,
-                palette="plasma", edgecolor='black', linewidth=0.5)
+    sns.barplot(x=city_counts.values, y=city_counts.index, hue=city_counts.index,
+                palette="plasma", edgecolor='black', linewidth=0.5, legend=False)
     plt.title('热门城市职位分布TOP15', fontsize=14)
     plt.xlabel('职位数量', fontsize=12)
     plt.ylabel('城市', fontsize=12)
@@ -157,8 +161,8 @@ def create_visualizations(df):
     scale_counts = df['公司规模'].value_counts().reindex(scale_order, fill_value=0)
 
     # 使用水平柱状图
-    sns.barplot(x=scale_counts.values, y=scale_counts.index,
-                palette="coolwarm", edgecolor='black', linewidth=0.5)
+    sns.barplot(x=scale_counts.values, y=scale_counts.index, hue=scale_counts.index,
+                palette="coolwarm", edgecolor='black', linewidth=0.5, legend=False)
     plt.title('公司规模分布', fontsize=14)
     plt.xlabel('公司数量', fontsize=12)
     plt.ylabel('公司规模', fontsize=12)
@@ -189,14 +193,14 @@ def create_global_visualizations(df):
     # 1. 全局关键指标
     col1, col2, col3 = st.columns(3)
     with col1:
+        unique_companies = df['职位名称'].nunique()
+        st.metric("有效职位总数", len(df), help="当前分析的所有有效职位数量（已去除重复项）")
+    with col2:
         unique_companies = df['公司名称'].nunique()
         st.metric("涉及公司数量", unique_companies, help="在获取到的数据中涉及的公司数量")
-    with col2:
+    with col3:
         unique_cities = df['城市'].nunique()
         st.metric("覆盖城市数量", unique_cities, help="职位分布的城市数量")
-    with col3:
-        avg_salary = calculate_average_salary(df)
-        st.metric("平均月薪", f"{avg_salary:.0f}元" if avg_salary else "N/A", help="在获取到的所有职位的平均月薪")
 
     # 2. 行业薪资对比分析
     st.markdown("### 💰 行业薪资对比分析")
@@ -223,8 +227,8 @@ def create_global_visualizations(df):
             top_industries = filtered_industry_salary.head(15)
 
             fig, ax = plt.subplots(figsize=(14, 8))
-            sns.barplot(x='平均月薪', y='行业', data=top_industries,
-                        palette="RdYlGn", edgecolor='black', linewidth=0.5)
+            sns.barplot(x='平均月薪', y='行业', data=top_industries, hue='行业',
+                        palette="RdYlGn", edgecolor='black', linewidth=0.5, legend=False)
             plt.title('各行业平均月薪TOP15 (已过滤数据不足行业)', fontsize=16, fontweight='bold')
             plt.xlabel('平均月薪(元)', fontsize=12)
             plt.ylabel('行业', fontsize=12)
@@ -262,8 +266,8 @@ def create_global_visualizations(df):
     degree_salary = analyze_degree_salary(df)
     if not degree_salary.empty:
         fig, ax = plt.subplots(figsize=(12, 8))
-        sns.barplot(x='学历要求', y='平均月薪', data=degree_salary,
-                    palette="Set2", edgecolor='black', linewidth=0.5)
+        sns.barplot(x='学历要求', y='平均月薪', data=degree_salary, hue='学历要求',
+                    palette="Set2", edgecolor='black', linewidth=0.5, legend=False)
         plt.title('不同学历要求下的平均月薪', fontsize=16, fontweight='bold')
         plt.xlabel('学历要求', fontsize=12)
         plt.ylabel('平均月薪(元)', fontsize=12)
@@ -294,7 +298,8 @@ def create_global_visualizations(df):
 
             # 创建条形图
             bars = sns.barplot(x=scale_salary_filtered.index, y='平均月薪', data=scale_salary_filtered,
-                               palette="magma", edgecolor='black', linewidth=0.5, ax=ax)
+                               hue=scale_salary_filtered.index, palette="magma",
+                               edgecolor='black', linewidth=0.5, ax=ax, legend=False)
 
             plt.title('不同公司规模的平均月薪', fontsize=16, fontweight='bold')
             plt.xlabel('公司规模', fontsize=12)

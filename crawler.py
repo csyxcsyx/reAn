@@ -77,7 +77,7 @@ def crawl_jobs(keyword):
 
     all_jobs = []
     page = 1
-    max_pages = 10
+    max_pages = 30
 
     progress_bar, status_text = create_progress_bar()
     status_text.text(f"开始爬取: {keyword or '全部'} 职位...")
