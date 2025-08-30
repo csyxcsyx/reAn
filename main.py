@@ -6,6 +6,7 @@ from utils import setup_directories
 import pandas as pd
 import time
 from ai_analyzer import integrate_ai_features
+import datetime
 
 # 页面设置
 st.set_page_config(
@@ -222,13 +223,16 @@ st.markdown("""
 
 
 if 'processed_df' in st.session_state:
+    nowT = datetime.date.today()
     st.markdown("---")
     st.subheader("📋 职位数据表格")
+    st.markdown(f"该数据样本生成于 {nowT}")
     st.dataframe(
         st.session_state.processed_df,
         height=500,
         width='stretch'
     )
+
 
     # 集成AI功能
     integrate_ai_features()

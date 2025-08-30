@@ -7,6 +7,13 @@ from urllib.parse import quote
 import streamlit as st
 from utils import setup_directories, create_progress_bar, complete_progress
 import re
+import concurrent.futures
+from threading import Lock
+import queue
+
+# 全局锁，用于线程安全的数据操作
+data_lock = Lock()
+progress_lock = Lock()
 
 
 def get_headers():
@@ -65,53 +72,127 @@ def extract_job_info(item):
             '职位标签': ', '.join(tags)
         }
     except Exception as e:
-        st.error(f"解析职位信息出错: {e}")
+        # 不在子线程中直接调用st.error
+        print(f"解析职位信息出错: {e}")
         return None
 
 
+def crawl_page(args):
+    """单页爬取函数，用于线程池"""
+    page, keyword_encoded, headers, timeout, delay = args
+    url = f"https://www.shixiseng.com/interns?page={page}&type=school&keyword={keyword_encoded}&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
+
+    try:
+        response = requests.get(url, headers=headers, timeout=timeout)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, 'html.parser')
+
+        items = soup.select('.intern-wrap.school-point.intern-item')
+        page_jobs = []
+
+        for item in items:
+            job_info = extract_job_info(item)
+            if job_info:
+                page_jobs.append(job_info)
+
+        # 检查是否有下一页
+        has_next = True
+        next_button = soup.select_one('.btn-next')
+        if next_button and 'disabled' in next_button.get('class', []):
+            has_next = False
+
+        time.sleep(delay)  # 请求间隔
+        return page_jobs, has_next, None
+
+    except requests.exceptions.Timeout:
+        error_msg = f"第 {page} 页请求超时，跳过此页"
+        return [], True, error_msg
+    except requests.exceptions.RequestException as e:
+        error_msg = f"第 {page} 页网络请求错误: {e}"
+        return [], True, error_msg
+    except Exception as e:
+        error_msg = f"爬取第 {page} 页时出错: {e}"
+        return [], True, error_msg
+
+
 def crawl_jobs(keyword):
+    """关键词爬取 - 使用三线程"""
     setup_directories()
     headers = get_headers()
-    base_url = "https://www.shixiseng.com/interns?page={}&type=school&keyword={}&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
     keyword_encoded = quote(keyword) if keyword else ''
 
     all_jobs = []
-    page = 1
-    max_pages = 30
+    all_errors = []  # 收集错误信息
+    max_pages = 70
+    threads = 3  # 使用三线程
 
     progress_bar, status_text = create_progress_bar()
-    status_text.text(f"开始爬取: {keyword or '全部'} 职位...")
+    status_text.text(f"开始爬取: {keyword or '全部'} 职位... (使用{threads}线程)")
 
-    while page <= max_pages:
-        url = base_url.format(page, keyword_encoded)
-        try:
-            status_text.text(f"正在爬取第 {page} 页...")
-            response = requests.get(url, headers=headers)
-            response.raise_for_status()
-            soup = BeautifulSoup(response.text, 'html.parser')
+    # 创建页面队列
+    page_queue = queue.Queue()
+    for page in range(1, max_pages + 1):
+        page_queue.put(page)
 
-            items = soup.select('.intern-wrap.school-point.intern-item')
-            if not items:
-                complete_progress(progress_bar, status_text, f"第{page}页未找到职位信息，停止爬取")
+    def worker():
+        nonlocal all_jobs, all_errors
+        while not page_queue.empty():
+            try:
+                page = page_queue.get_nowait()
+
+                # 爬取页面
+                page_jobs, has_next, error_msg = crawl_page((page, keyword_encoded, headers, 15, 1))
+
+                # 线程安全地添加数据
+                with data_lock:
+                    all_jobs.extend(page_jobs)
+                    if error_msg:
+                        all_errors.append(error_msg)
+
+                # 更新进度（在主线程中处理）
+                progress_info = {
+                    'current_page': page,
+                    'total_pages': max_pages,
+                    'remaining': page_queue.qsize(),
+                    'jobs_count': len(all_jobs)
+                }
+
+                # 如果没有下一页，清空队列
+                if not has_next:
+                    while not page_queue.empty():
+                        page_queue.get_nowait()
+
+            except queue.Empty:
                 break
+            except Exception as e:
+                error_msg = f"线程处理第 {page} 页时出错: {e}"
+                with data_lock:
+                    all_errors.append(error_msg)
+            finally:
+                page_queue.task_done()
 
-            for item in items:
-                job_info = extract_job_info(item)
-                if job_info:
-                    all_jobs.append(job_info)
+    # 启动线程池
+    with concurrent.futures.ThreadPoolExecutor(max_workers=threads) as executor:
+        # 提交所有任务
+        futures = [executor.submit(worker) for _ in range(threads)]
 
-            progress = min((page / max_pages) * 100, 90)
-            progress_bar.progress(int(progress))
+        # 在主线程中更新进度
+        while not all(future.done() for future in futures):
+            with data_lock:
+                current_progress = (max_pages - page_queue.qsize()) / max_pages * 90
+                status_text.text(
+                    f"已爬取 {max_pages - page_queue.qsize()}/{max_pages} 页，获取 {len(all_jobs)} 个职位...")
+                progress_bar.progress(int(current_progress))
 
-            if soup.select_one('.btn-next[disabled]'):
-                break
+            time.sleep(0.5)  # 降低更新频率
 
-            page += 1
-            time.sleep(1)
+        # 等待所有任务完成
+        concurrent.futures.wait(futures)
 
-        except Exception as e:
-            complete_progress(progress_bar, status_text, f"爬取第{page}页时出错: {e}")
-            break
+    # 显示错误信息
+    if all_errors:
+        for error in all_errors[-5:]:  # 只显示最后5个错误
+            st.warning(error)
 
     filename = f"data/raw/{keyword or 'all'}_jobs.csv"
     if all_jobs:
@@ -125,110 +206,108 @@ def crawl_jobs(keyword):
 
 
 def crawl_global_data():
-    """全局数据抓取函数 - 直接爬取所有页面（可配置版）"""
+    """全局数据抓取函数 - 使用三线程"""
     setup_directories()
     headers = get_headers()
 
-    # 获取前端设置，如果没有设置则使用默认值
+    # 获取前端设置
     crawl_settings = st.session_state.get('crawl_settings', {})
     max_pages_config = crawl_settings.get('max_pages', 100)
     delay_time = crawl_settings.get('delay_time', 1.5)
     timeout_setting = crawl_settings.get('timeout', 15)
+    threads = 3  # 使用三线程
 
     all_global_jobs = []
-
+    all_errors = []  # 收集错误信息
     progress_bar, status_text = create_progress_bar()
-    status_text.text("开始全局数据抓取...")
+    status_text.text("开始全局数据抓取... (使用3线程)")
 
     # 首先获取总页数
-    total_pages = 1
     try:
         first_page_url = "https://www.shixiseng.com/interns?page=1&type=school&keyword=&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
         response = requests.get(first_page_url, headers=headers, timeout=timeout_setting)
         response.raise_for_status()
         soup = BeautifulSoup(response.text, 'html.parser')
 
-        # 提取总页数
         page_links = soup.select('.number')
         if page_links:
             total_pages = int(page_links[-1].text) if page_links else 1
         else:
-            # 如果没有分页链接，可能只有一页
             total_pages = 1
 
         status_text.text(f"检测到共有 {total_pages} 页数据，开始爬取...")
 
     except Exception as e:
         st.error(f"获取总页数时出错: {e}")
-        total_pages = max_pages_config  # 使用配置的最大页数
+        total_pages = max_pages_config
         status_text.text(f"无法获取总页数，将爬取最多 {max_pages_config} 页...")
 
-    # 设置最大爬取页数限制（取检测到的总页数和配置的最大页数中的较小值）
     max_pages_to_crawl = min(total_pages, max_pages_config)
+    st.info(
+        f"爬取配置: 最大页数={max_pages_to_crawl}, 请求间隔={delay_time}秒, 超时={timeout_setting}秒, 线程数={threads}")
 
-    # 显示爬取配置信息
-    st.info(f"爬取配置: 最大页数={max_pages_to_crawl}, 请求间隔={delay_time}秒, 超时={timeout_setting}秒")
+    # 创建页面队列
+    page_queue = queue.Queue()
+    for page in range(1, max_pages_to_crawl + 1):
+        page_queue.put(page)
 
-    # 开始爬取每一页
-    current_page = 1
     successful_pages = 0
 
-    while current_page <= max_pages_to_crawl:
-        url = f"https://www.shixiseng.com/interns?page={current_page}&type=school&keyword=&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
+    def global_worker():
+        nonlocal all_global_jobs, successful_pages, all_errors
+        while not page_queue.empty():
+            try:
+                page = page_queue.get_nowait()
 
-        try:
-            status_text.text(f"正在爬取第 {current_page}/{max_pages_to_crawl} 页...")
-            response = requests.get(url, headers=headers, timeout=timeout_setting)
-            response.raise_for_status()
+                # 爬取页面
+                page_jobs, has_next, error_msg = crawl_page((page, '', headers, timeout_setting, delay_time))
 
-            soup = BeautifulSoup(response.text, 'html.parser')
+                # 线程安全地更新数据
+                with data_lock:
+                    all_global_jobs.extend(page_jobs)
+                    if page_jobs:
+                        successful_pages += 1
+                    if error_msg:
+                        all_errors.append(error_msg)
 
-            items = soup.select('.intern-wrap.school-point.intern-item')
-            if not items:
-                status_text.text(f"第 {current_page} 页未找到职位信息，停止爬取")
+                # 如果没有下一页，清空队列
+                if not has_next:
+                    while not page_queue.empty():
+                        page_queue.get_nowait()
+
+            except queue.Empty:
                 break
+            except Exception as e:
+                error_msg = f"线程处理第 {page} 页时出错: {e}"
+                with data_lock:
+                    all_errors.append(error_msg)
+            finally:
+                page_queue.task_done()
 
-            page_jobs_count = 0
-            for item in items:
-                job_info = extract_job_info(item)
-                if job_info:
-                    all_global_jobs.append(job_info)
-                    page_jobs_count += 1
+    # 启动线程池
+    with concurrent.futures.ThreadPoolExecutor(max_workers=threads) as executor:
+        futures = [executor.submit(global_worker) for _ in range(threads)]
 
-            successful_pages += 1
-            status_text.text(f"第 {current_page}/{max_pages_to_crawl} 页完成，获取 {page_jobs_count} 个职位")
+        # 在主线程中更新进度
+        while not all(future.done() for future in futures):
+            with data_lock:
+                current_progress = (max_pages_to_crawl - page_queue.qsize()) / max_pages_to_crawl * 90
+                status_text.text(
+                    f"已爬取 {max_pages_to_crawl - page_queue.qsize()}/{max_pages_to_crawl} 页，获取 {len(all_global_jobs)} 个职位...")
+                progress_bar.progress(int(current_progress))
 
-            # 更新进度
-            progress = (current_page / max_pages_to_crawl) * 100
-            progress_bar.progress(int(progress))
+            time.sleep(0.5)  # 降低更新频率
 
-            # 检查是否有下一页
-            next_button = soup.select_one('.btn-next')
-            if next_button and 'disabled' in next_button.get('class', []):
-                status_text.text("已到达最后一页，停止爬取")
-                break
+        concurrent.futures.wait(futures)
 
-            current_page += 1
-            time.sleep(delay_time)  # 使用配置的延迟时间
-
-        except requests.exceptions.Timeout:
-            st.warning(f"第 {current_page} 页请求超时，跳过此页")
-            current_page += 1
-            time.sleep(delay_time * 2)  # 超时后等待更长时间
-        except requests.exceptions.RequestException as e:
-            st.error(f"网络请求错误（第{current_page}页）: {e}")
-            time.sleep(delay_time * 2)
-            current_page += 1
-        except Exception as e:
-            st.error(f"爬取第{current_page}页时出错: {e}")
-            current_page += 1
-            time.sleep(delay_time)
+    # 显示错误信息
+    if all_errors:
+        for error in all_errors[-5:]:  # 只显示最后5个错误
+            st.warning(error)
 
     # 数据处理
     if all_global_jobs:
         df = pd.DataFrame(all_global_jobs)
-
-        # 去重处理
         initial_count = len(df)
         df = df.drop_duplicates(subset=['职位名称', '公司名称', '城市'])
         final_count = len(df)
@@ -241,5 +320,5 @@ def crawl_global_data():
         return df
     else:
         complete_progress(progress_bar, status_text,
-                          f"未爬取到任何职位信息，尝试了{current_page - 1}页")
+                          f"未爬取到任何职位信息，尝试了{max_pages_to_crawl - page_queue.qsize()}页")
         return pd.DataFrame()
