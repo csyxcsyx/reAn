@@ -146,7 +146,7 @@ with st.sidebar:
             "最大爬取页数（获取的数据越多，分析结果越客观）",
             min_value=70,
             max_value=700,
-            value=130,
+            value=370,
             step=30,
             help="设置最多爬取多少页数据（每页约20个职位）"
         )

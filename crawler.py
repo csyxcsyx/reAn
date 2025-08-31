@@ -122,7 +122,7 @@ def crawl_jobs(keyword):
 
     all_jobs = []
     all_errors = []  # 收集错误信息
-    max_pages = 70  # 初始最大页数
+    max_pages = 170  # 初始最大页数
     threads = 3  # 使用三线程
 
     progress_bar, status_text = create_progress_bar()
@@ -131,7 +131,7 @@ def crawl_jobs(keyword):
     # 首先获取实际总页数
     try:
         first_page_url = f"https://www.shixiseng.com/interns?page=1&type=school&keyword={keyword_encoded}&area=&months=&days=&degree=&official=&enterprise=&salary=-0&publishTime=&sortType=&city=%E5%85%A8%E5%9B%BD&internExtend="
-        response = requests.get(first_page_url, headers=headers, timeout=15)
+        response = requests.get(first_page_url, headers=headers, timeout=13)
         response.raise_for_status()
         soup = BeautifulSoup(response.text, 'html.parser')
 
@@ -221,9 +221,9 @@ def crawl_global_data():
 
     # 获取前端设置
     crawl_settings = st.session_state.get('crawl_settings', {})
-    max_pages_config = crawl_settings.get('max_pages', 100)
-    delay_time = crawl_settings.get('delay_time', 1.5)
-    timeout_setting = crawl_settings.get('timeout', 15)
+    max_pages_config = crawl_settings.get('max_pages', 370)
+    delay_time = crawl_settings.get('delay_time', 1.3)
+    timeout_setting = crawl_settings.get('timeout', 13)
     threads = 3  # 使用三线程
 
     all_global_jobs = []
