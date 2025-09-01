@@ -50,7 +50,8 @@ def extract_job_info(item):
         parts = job_tip.split('|')
         city = parts[0].strip() if len(parts) > 0 else ''
         experience = parts[1].strip() if len(parts) > 1 else ''
-        degree = parts[2].strip() if len(parts) > 2 else ''
+        degree_tmp = parts[2].strip() if len(parts) > 2 else ''
+        degree = parts[3].strip() if len(parts) > 3 else degree_tmp
 
         company_name = item.select_one('.intern-detail__company a.title').text.strip()
         industry_info = item.select_one('.intern-detail__company .tip').text.strip().split('/')
@@ -253,7 +254,7 @@ def crawl_global_data():
 
     max_pages_to_crawl = min(total_pages, max_pages_config)
     st.info(
-        f"爬取配置: 最大页数={max_pages_to_crawl}, 请求间隔={delay_time}秒, 超时={timeout_setting}秒, 线程数={threads}")
+        f"爬取配置: 实际最大页数={max_pages_to_crawl}, 请求间隔={delay_time}秒, 超时={timeout_setting}秒, 线程数={threads}")
 
     # 创建页面队列
     page_queue = queue.Queue()

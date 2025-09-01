@@ -120,10 +120,10 @@ def create_visualizations(df):
     # 4. 城市岗位分布
     st.markdown("### 🌆 城市岗位分布")
     fig, ax = plt.subplots(figsize=(12, 6))
-    city_counts = df['城市'].value_counts().head(15)
+    city_counts = df['城市'].value_counts().head(10)
     sns.barplot(x=city_counts.values, y=city_counts.index, hue=city_counts.index,
                 palette="plasma", edgecolor='black', linewidth=0.5, legend=False)
-    plt.title('热门城市职位分布TOP15', fontsize=14)
+    plt.title('热门城市职位分布TOP10', fontsize=14)
     plt.xlabel('职位数量', fontsize=12)
     plt.ylabel('城市', fontsize=12)
     plt.grid(axis='x', linestyle='--', alpha=0.7)
@@ -221,13 +221,13 @@ def create_global_visualizations(df):
         removed_industries = industry_salary[~filtered_mask]
 
         if not filtered_industry_salary.empty:
-            # 取前15个薪资最高的行业
-            top_industries = filtered_industry_salary.head(15)
+            # 取前10个薪资最高的行业
+            top_industries = filtered_industry_salary.head(10)
 
             fig, ax = plt.subplots(figsize=(14, 8))
             sns.barplot(x='平均月薪', y='行业', data=top_industries, hue='行业',
                         palette="RdYlGn", edgecolor='black', linewidth=0.5, legend=False)
-            plt.title('各行业平均月薪TOP15 (已过滤数据不足行业)', fontsize=16, fontweight='bold')
+            plt.title('各行业平均月薪TOP10 (已过滤数据不足行业)', fontsize=16, fontweight='bold')
             plt.xlabel('平均月薪(元)', fontsize=12)
             plt.ylabel('行业', fontsize=12)
             plt.grid(axis='x', linestyle='--', alpha=0.7)
