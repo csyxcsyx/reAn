@@ -124,7 +124,7 @@ def crawl_jobs(keyword):
     all_jobs = []
     all_errors = []  # 收集错误信息
     max_pages = 170  # 初始最大页数
-    threads = 3  # 使用三线程
+    threads = 10  # 使用线程
 
     progress_bar, status_text = create_progress_bar()
     status_text.text(f"开始爬取: {keyword or '全部'} 职位... (使用{threads}线程)")
@@ -225,12 +225,12 @@ def crawl_global_data():
     max_pages_config = crawl_settings.get('max_pages', 370)
     delay_time = crawl_settings.get('delay_time', 1.3)
     timeout_setting = crawl_settings.get('timeout', 13)
-    threads = 3  # 使用三线程
+    threads = 10  # 使用线程
 
     all_global_jobs = []
     all_errors = []  # 收集错误信息
     progress_bar, status_text = create_progress_bar()
-    status_text.text("开始全局数据抓取... (使用3线程)")
+    status_text.text(f"开始全局数据抓取... (使用{threads}线程)")
 
     # 首先获取总页数
     try:
