@@ -174,7 +174,7 @@ def add_ai_analysis_to_sidebar():
     """在侧边栏添加AI分析选项"""
     with st.sidebar:
         st.markdown("---")
-        st.subheader("🤖 AI智能分析  DeepSeek-V3.1已接入")
+        st.subheader("🤖 AI智能分析  DeepSeek已接入")
 
         if 'processed_df' in st.session_state and not st.session_state.processed_df.empty:
             analysis_type = st.selectbox(
